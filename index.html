@@ -123,12 +123,13 @@ body.coach #fab{display:none}
 @media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s}}
 .login{display:grid;gap:8px;max-width:360px}.login input{font:16px inherit;font-family:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:46px}.login button{margin-top:8px}
 #hinweis{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--fill);color:var(--bg);padding:12px 18px;border-radius:12px;max-width:min(92vw,520px);z-index:20;font-size:15px}#abmelden[hidden]{display:none}#abmelden{align-self:center;min-height:36px;font-size:13px}
-@media(max-width:520px){.top{flex-wrap:wrap;padding-top:8px}nav a{min-height:44px;padding:0 9px}}
+@media(max-width:520px){.top{flex-wrap:wrap;padding-top:8px}nav{width:100%;justify-content:space-between}nav a{min-height:44px;padding:0 4px}#abmelden{position:absolute;right:16px;top:8px}}
+#hilfe-adr{display:block;padding:12px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere;font-size:14px;margin:8px 0}.schritt{padding:14px 0;border-bottom:1px solid var(--line)}.schritt .link{margin-top:6px}ol.k{margin:8px 0;padding-left:20px}ol.k li{margin:4px 0}
 </style>
 </head>
 <body>
 <header><div class="top"><a class="brand" href="#cockpit">Projektbuch</a>
-<nav id="nav"><a href="#cockpit" data-h="cockpit">Cockpit</a><a href="#heute" data-h="heute">Heute</a><a href="#start" data-h="start">Projekte</a><a href="#dateien" data-h="dateien">Dateien</a><button class="ghost" id="abmelden" hidden>Abmelden</button></nav></div></header>
+<nav id="nav"><a href="#cockpit" data-h="cockpit">Cockpit</a><a href="#heute" data-h="heute">Heute</a><a href="#start" data-h="start">Projekte</a><a href="#dateien" data-h="dateien">Dateien</a><a href="#hilfe" data-h="hilfe">Hilfe</a><button class="ghost" id="abmelden" hidden>Abmelden</button></nav></div></header>
 <div class="app">
 <main><div class="col" id="view"><p class="meta">Lade das Buch …</p></div></main>
 </div>

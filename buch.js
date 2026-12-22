@@ -53,5 +53,5 @@ async function start(){
   buch=data;const f=new URLSearchParams(location.search).get('authorization_id');if(f){await freigabe(f);return null}
   await abgleich();setInterval(aktualisieren,30000);addEventListener('focus',aktualisieren);
   sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_OUT')location.replace(location.pathname)});
-  return{db,me:ich,name:buch.name}}
+  return{db,me:ich,name:buch.name,passwort:async p=>{const{error}=await sb.auth.updateUser({password:p});if(error)throw error}}}
 return{start}})();

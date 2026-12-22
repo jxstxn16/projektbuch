@@ -122,6 +122,8 @@ function draw(){
   else if(h==='start')html=vStart();
   else if(h==='dateien'){viewCtx='Die Person schaut gerade die Dateien (Volltexte von Regeln, Skills und Anleitungen) an.';html=vDateien()}
   else if(h==='heute')html=vHeute();
+  else if(h==='hilfe')html=vHilfe();
+  else if(!list('projekte').length)html=vNeu();
   else html=vCockpit();
   $('#view').innerHTML=html;
   if(!carryDone){carryDone=true;carryZaehler().catch(()=>{})}
@@ -194,7 +196,7 @@ function vDateien(){
   const all=list('dateien'),PN={allg:'Allgemein (Claude-Anweisungen)'},AN={regel:'Regel',skill:'Skill',anleitung:'Anleitung',plan:'Plan',wissen:'Wissen',protokoll:'Protokoll',notiz:'Notiz'},ord=['regel','skill','anleitung','plan','wissen','protokoll','notiz'];
   const g={};for(const f of all)(g[f.projekt||'allg']??=[]).push(f);
   const keys=Object.keys(g).sort((a,b)=>(a==='allg')-(b==='allg')||(D.projekte[a]?.name||a).localeCompare(D.projekte[b]?.name||b));
-  let html=`<h1>Dateien</h1><p class="sub">Volltexte der Regeln, Skills und Anleitungen aller Projekte, ${all.length} Dateien. Das Buch ist die Hauptquelle, auf dem Mac liegen nur Arbeitskopien.</p>`;
+  let html=`<h1>Dateien</h1><p class="sub">Volltexte der Regeln, Skills und Anleitungen aller Projekte, ${all.length} Dateien.</p>`;
   if(!all.length)return html+'<p class="meta">Noch keine Dateien im Buch.</p>';
   for(const k of keys){const fs=g[k].sort((a,b)=>ord.indexOf(a.art)-ord.indexOf(b.art)||(a.titel||'').localeCompare(b.titel||''));
     html+=`<h2>${esc(PN[k]||D.projekte[k]?.name||k)}<span class="r">${fs.length}</span></h2>`+fs.map(f=>`<details class="x df"><summary><b>${esc(f.titel||f.id)}</b><span class="meta">${esc(AN[f.art]||f.art||'')}${f.stand?' · Stand '+esc(f.stand.split('-').reverse().join('.')):''}</span></summary><div class="bt"><span class="meta">${esc(f.pfad||'')}</span><button class="link" data-act="copyfile" data-id="${esc(f.id)}">Text kopieren</button></div><pre>${esc(f.text||'')}</pre></details>`).join('')}
@@ -209,7 +211,7 @@ function vHeute(){
   let html=`<h1>Hallo${first?' '+esc(first):''}</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · KW ${Number(kw.split('-W')[1])}</p>`;
   html+=list('projekte').filter(p=>p.fuer&&p.owner!==me&&p.status!=='eingestellt').map(claimNote).join('');
   if(d.getDay()===0&&mine.length)html+=`<div class="note"><span>Sonntag: Zeit für den Wochencheck.</span><button data-act="ask" data-q="Lass uns den Wochencheck machen.">Wochencheck starten</button></div>`;
-  if(!mine.length&&!open.length)return html+`<div class="empty"><h3>Noch kein Projekt</h3><p>Erzähl Claude deine Idee, auch wenn du dich noch nicht auskennst. Er baut alles mit dir auf.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div>`;
+  if(!mine.length&&!open.length)return html+`<div class="empty"><h3>Noch kein Projekt</h3><p>Erzähl Claude deine Idee, auch wenn du dich noch nicht auskennst. Claude baut alles mit dir auf.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div>`;
   const top=open.slice(0,3),more=open.slice(3);
   html+=`<h2>Heute wichtig<span class="r">${top.length} von ${open.length} offen</span></h2>`+(top.length?top.map(x=>taskRow(x,true)).join(''):'<p class="meta" style="padding:14px 0">Alles erledigt für diese Woche.</p>');
   html+=wochenBlock([...new Set(zl.map(x=>x.projekt))]);
@@ -260,6 +262,18 @@ function vProjekt(p){
   return html;
 }
 
+/* ---------- Start und Hilfe ---------- */
+const MCP='https://sqwosvgonbuyfkiibjzi.supabase.co/functions/v1/buch';
+let pwSetzen=null;
+const verbinden=()=>`<div class="schritt"><b>1. Claude mit deinem Buch verbinden</b><div class="meta">Einmal einrichten, am besten am Computer. Danach geht es auch am Handy.</div><ol class="k"><li>Öffne in Claude die Einstellungen und dort „Connectors“.</li><li>Wähle „Eigenen Connector hinzufügen“ und nenn ihn Projektbuch.</li><li>Füge diese Adresse ein. Client-ID und Secret bleiben leer.</li><li>Klick auf „Verbinden“, melde dich mit deinem Projektbuch-Konto an und klick auf „Erlauben“.</li></ol><code id="hilfe-adr">${MCP}</code><button class="ghost" data-act="adresse">Adresse kopieren</button></div>`;
+const satz=(t,q)=>`<div class="schritt">${t}<div>${askBtn(q,'„'+q+'“ kopieren')}</div></div>`;
+function vNeu(){const first=(myName||'').split(' ')[0];
+  return `<h1>Willkommen${first?', '+esc(first):''}</h1><p class="sub">Das ist dein eigenes Projektbuch. Die anderen aus der Familie sehen es nicht. Du redest mit Claude, Claude trägt alles hier ein.</p>${verbinden()}${satz('<b>2. Dein erstes Projekt anlegen</b><div class="meta">Schick Claude diesen Satz. Claude stellt dir ein paar Fragen und schlägt Ziele und Aufgaben vor. Eingetragen wird erst nach deinem Ja.</div>','Ich will ein neues Projekt anfangen.')}<div class="schritt"><b>3. Hier nachsehen und abhaken</b><div class="meta">Dein Projekt erscheint nach spätestens einer halben Minute auf dieser Seite. Mehr findest du unter <a href="#hilfe">Hilfe</a>.</div></div>`}
+function vHilfe(){
+  return `<h1>Hilfe</h1><p class="sub">So benutzt du dein Projektbuch.</p>${verbinden()}<h2>Das kannst du Claude sagen</h2>${[['Morgens','Was steht heute an?'],['Wenn du etwas geschafft hast','Ich habe die erste Aufgabe erledigt.'],['Wenn etwas hakt','Ich komme bei meinem Projekt nicht weiter.'],['Sonntags','Lass uns den Wochencheck machen.'],['Neue Idee','Ich will ein neues Projekt anfangen.']].map(([t,q])=>satz('<b>'+t+'</b>',q)).join('')}
+  <h2>Gut zu wissen</h2><div class="ent">Aufgaben kannst du auch hier auf der Seite abhaken.</div><div class="ent">Die anderen aus der Familie sehen dein Buch nicht. Wer das Supabase-Projekt verwaltet, kann technisch darauf zugreifen.</div><div class="ent">Trag keine Passwörter, PINs oder Kundendaten ein.</div>
+  <h2>Passwort ändern</h2><div class="login"><label for="pw1">Neues Passwort</label><input type="password" id="pw1" autocomplete="new-password"><label for="pw2">Noch einmal</label><input type="password" id="pw2" autocomplete="new-password"><button data-act="pwneu">Passwort ändern</button></div>`}
+
 /* ---------- Datenbank ---------- */
 let changes=null;
 async function put(col,id,obj){const o={...obj};delete o.id;if(changes)changes.push({col,id,prev:D[col][id]?{...D[col][id]}:null,label:obj.__l});delete o.__l;await db.doc(col+'/'+id).set(o);D[col][id]={id,...o}}
@@ -275,6 +289,8 @@ async function fuerClaude(q){try{await navigator.clipboard.writeText('Projektbuc
 const A={
  copyfile:async(d,el)=>{const f=D.dateien[d.id];if(!f)return;try{await navigator.clipboard.writeText(f.text||'');el.textContent='Kopiert'}catch(e){el.textContent='Kopieren ging nicht'}setTimeout(()=>{el.textContent='Text kopieren'},1800)},
   ask:d=>fuerClaude(d.q),
+  adresse:async()=>{try{await navigator.clipboard.writeText(MCP);hinweis('Adresse kopiert.')}catch(e){hinweis('Kopieren ging nicht. Markiere die Adresse von Hand.')}},
+  pwneu:async()=>{const a=$('#pw1'),b=$('#pw2');if(a.value.length<10)return hinweis('Nimm mindestens 10 Zeichen.');if(a.value!==b.value)return hinweis('Die beiden Passwörter sind nicht gleich.');await pwSetzen(a.value);a.value=b.value='';hinweis('Dein Passwort ist geändert.')},
   claim:async d=>{const p=D.projekte[d.id];if(!p||!p.fuer)return;const alt=p.owner;const o={...p,owner:me};delete o.fuer;await put('projekte',p.id,o);for(const t of list('aufgaben').filter(t=>t.projekt===p.id&&t.person===alt&&!tDone(t)))await put('aufgaben',t.id,{...t,person:me});location.hash='#p-'+p.id},
   tgl:async d=>{const t=D.aufgaben[d.id];if(t)await put('aufgaben',t.id,{...t,done:!t.done,ist:t.done?0:1})},
   plus:async d=>{const t=D.aufgaben[d.id];if(!t)return;if(isZ(t))return;await put('aufgaben',t.id,{...t,ist:Number(t.ist||0)+1})},
@@ -285,7 +301,7 @@ addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 
 /* ---------- Start ---------- */
 async function init(){
-  try{const b=await PB.start();if(!b)return;db=b.db;me=b.me;myName=b.name}
+  try{const b=await PB.start();if(!b)return;db=b.db;pwSetzen=b.passwort;me=b.me;myName=b.name}
   catch(e){failed=(e&&e.message)||'Das Buch konnte nicht geladen werden.';render();return}
   for(const c of COLS)db.collection(c).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]={id:d.id,...d.data()};D[c]=o;loaded.add(c);render()});
 }
