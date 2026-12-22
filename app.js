@@ -173,7 +173,7 @@ function vCockpit(){const kw=curKW(),t=today(),d=new Date(),ps=aktivP();
   const n=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche===kw).length;
   const nOd=list('aufgaben').filter(x=>!isZ(x)&&x.woche<=kw&&overdue(x)&&stufe(D.projekte[x.projekt])!=='pause').length,nBl=ps.filter(p=>p.blocker&&stufe(p)!=='pause').length;
   let html=`<h1>Cockpit</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · ${kwLabel(kw)} · pro Projekt: wo stehe ich, wo wollen wir hin, welche Aufgaben dafür</p>`;
-  if(d.getDay()===0)html+=`<div class="note"><span>Sonntag: 20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
+  if(rundeDran(d))html+=`<div class="note"><span>20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
   html+=`<div class="lim${n>WOCHEN_LIMIT?' over':''}"><span><b>${n} von höchstens ${WOCHEN_LIMIT}</b> Aufgaben diese Woche${n>WOCHEN_LIMIT?' · '+(n-WOCHEN_LIMIT)+' zu viel':''}${nOd?' · '+nOd+' überfällig':''}${nBl?' · '+nBl+' blockiert':''}</span>${n>WOCHEN_LIMIT?askBtn('Hilf mir, diese Woche auf höchstens '+WOCHEN_LIMIT+' Aufgaben zu kürzen. Was nicht reinpasst, kommt auf später.','Woche kürzen'):''}</div><div class="bar"><i style="width:${Math.min(100,Math.round(n/WOCHEN_LIMIT*100))}%"></i></div>`;
   for(const [k,l,u] of STUFEN){const g=ps.filter(p=>stufe(p)===k);if(!g.length)continue;const cards=g.map(projektKarte).join('');
     html+=k==='pause'?`<details class="more"><summary>Pause (${g.length})</summary>${cards}</details>`:`<h2>${l}<span class="r">${u}${k==='fokus'&&g.length>3?' · gerade '+g.length+'!':''}</span></h2>${cards}`}
@@ -184,7 +184,7 @@ function vCockpitAlt(){const kw=curKW(),t=today(),d=new Date(),ps=aktivP(),in2=y
   const offen=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&!tDone(x)&&x.woche<=kw&&stufe(D.projekte[x.projekt])!=='pause');
   const ueber=offen.filter(overdue).sort(byFrist),bald=offen.filter(x=>x.frist&&x.frist>=t&&x.frist<=in2).sort(byFrist),blk=ps.filter(p=>p.blocker&&stufe(p)!=='pause');
   let html=`<h1>Cockpit</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · ${kwLabel(kw)} · eine Zeile pro Projekt, Details per Klick</p>`;
-  if(d.getDay()===0)html+=`<div class="note"><span>Sonntag: 20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
+  if(rundeDran(d))html+=`<div class="note"><span>20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
   html+=`<div class="lim${n>WOCHEN_LIMIT?' over':''}"><span><b>${n} von höchstens ${WOCHEN_LIMIT}</b> Aufgaben diese Woche${n>WOCHEN_LIMIT?' · '+(n-WOCHEN_LIMIT)+' zu viel':''}</span>${n>WOCHEN_LIMIT?askBtn('Hilf mir, diese Woche auf höchstens '+WOCHEN_LIMIT+' Aufgaben zu kürzen. Was nicht reinpasst, kommt auf später.','Woche kürzen'):''}</div><div class="bar"><i style="width:${Math.min(100,Math.round(n/WOCHEN_LIMIT*100))}%"></i></div>`;
   const nB=ueber.length+bald.length+blk.length;
   if(nB)html+=`<h2>Braucht dich<span class="r">${nB}</span></h2>`+blk.map(p=>`<a class="ck" href="#p-${esc(p.id)}"><span class="dot" style="background:${DOT.rot}"></span><div><div class="t">${esc(p.name)}</div><div class="blk">Blockiert: ${esc(p.blocker)}</div></div><span></span></a>`).join('')+(ueber.length?'<p class="meta" style="margin:14px 0 0">Überfällig</p>'+ueber.map(x=>taskRow(x,true)).join(''):'')+(bald.length?'<p class="meta" style="margin:14px 0 0">Frist in den nächsten 2 Tagen</p>'+bald.map(x=>taskRow(x,true)).join(''):'');
@@ -201,6 +201,7 @@ function vDateien(){
   for(const k of keys){const fs=g[k].sort((a,b)=>ord.indexOf(a.art)-ord.indexOf(b.art)||(a.titel||'').localeCompare(b.titel||''));
     html+=`<h2>${esc(PN[k]||D.projekte[k]?.name||k)}<span class="r">${fs.length}</span></h2>`+fs.map(f=>`<details class="x df"><summary><b>${esc(f.titel||f.id)}</b><span class="meta">${esc(AN[f.art]||f.art||'')}${f.stand?' · Stand '+esc(f.stand.split('-').reverse().join('.')):''}</span></summary><div class="bt"><span class="meta">${esc(f.pfad||'')}</span><button class="link" data-act="copyfile" data-id="${esc(f.id)}">Text kopieren</button></div><pre>${esc(f.text||'')}</pre></details>`).join('')}
   return html}
+const rundeDran=d=>d.getDay()===0||d.getDay()===1&&aktivP().some(p=>stufe(p)!=='pause'&&(p.check_kw||'')<curKW());
 function vHeute(){
   const kw=curKW(),t=today(),d=new Date();
   const zl=list('aufgaben').filter(x=>x.person===me&&isZ(x)&&x.woche===kw).sort((a,b)=>(D.projekte[a.projekt]?.name||'').localeCompare(D.projekte[b.projekt]?.name||''));
@@ -210,12 +211,11 @@ function vHeute(){
   const first=(myName||'').split(' ')[0];
   let html=`<h1>Hallo${first?' '+esc(first):''}</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · KW ${Number(kw.split('-W')[1])}</p>`;
   html+=list('projekte').filter(p=>p.fuer&&p.owner!==me&&p.status!=='eingestellt').map(claimNote).join('');
-  if(d.getDay()===0&&mine.length)html+=`<div class="note"><span>Sonntag: Zeit für den Wochencheck.</span><button data-act="ask" data-q="Lass uns den Wochencheck machen.">Wochencheck starten</button></div>`;
+  if(rundeDran(d)&&mine.length)html+=`<div class="note"><span>Zeit für den Wochencheck.</span><button data-act="ask" data-q="Lass uns den Wochencheck machen.">Wochencheck starten</button></div>`;
   if(!mine.length&&!open.length)return html+`<div class="empty"><h3>Noch kein Projekt</h3><p>Erzähl Claude deine Idee, auch wenn du dich noch nicht auskennst. Claude baut alles mit dir auf.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div>`;
-  const top=open.slice(0,3),more=open.slice(3);
-  html+=`<h2>Heute wichtig<span class="r">${top.length} von ${open.length} offen</span></h2>`+(top.length?top.map(x=>taskRow(x,true)).join(''):'<p class="meta" style="padding:14px 0">Alles erledigt für diese Woche.</p>');
+  const top=open;
+  html+=`<h2>Was ansteht<span class="r">${open.length} offen</span></h2>`+(top.length?top.map(x=>taskRow(x,true)).join(''):'<p class="meta" style="padding:14px 0">Alles erledigt für diese Woche.</p>');
   html+=wochenBlock([...new Set(zl.map(x=>x.projekt))]);
-  if(more.length)html+=`<details class="more"><summary>Rest der Woche anzeigen (${more.length})</summary>${more.map(x=>taskRow(x,true)).join('')}</details>`;
   if(mine.length)html+=`<h2>Meine Projekte<span class="r">Woche · Jahresziel</span></h2>`+mine.map(p=>{const j=jahr(p.id)[0],ts=wTasks(p.id,kw);return `<a class="mini" href="#p-${esc(p.id)}"><span class="t">${esc(p.name)}</span><span class="meta n">${ts.filter(tDone).length}/${ts.length} erledigt</span><span class="n">${j?pct(j):'–'}</span></a>`}).join('');
   if(done.length)html+=`<details class="more"><summary>Diese Woche erledigt (${done.length})</summary>${done.map(x=>taskRow(x,true)).join('')}</details>`;
   return html;
@@ -270,7 +270,7 @@ const satz=(t,q)=>`<div class="schritt">${t}<div>${askBtn(q,'„'+q+'“ kopiere
 function vNeu(){const first=(myName||'').split(' ')[0];
   return `<h1>Willkommen${first?', '+esc(first):''}</h1><p class="sub">Das ist dein eigenes Projektbuch. Die anderen aus der Familie sehen es nicht. Du redest mit Claude, Claude trägt alles hier ein.</p>${verbinden()}${satz('<b>2. Dein erstes Projekt anlegen</b><div class="meta">Schick Claude diesen Satz. Claude stellt dir ein paar Fragen und schlägt Ziele und Aufgaben vor. Eingetragen wird erst nach deinem Ja.</div>','Ich will ein neues Projekt anfangen.')}<div class="schritt"><b>3. Hier nachsehen und abhaken</b><div class="meta">Dein Projekt erscheint nach spätestens einer halben Minute auf dieser Seite. Mehr findest du unter <a href="#hilfe">Hilfe</a>.</div></div>`}
 function vHilfe(){
-  return `<h1>Hilfe</h1><p class="sub">So benutzt du dein Projektbuch.</p>${verbinden()}<h2>Das kannst du Claude sagen</h2>${[['Morgens','Was steht heute an?'],['Wenn du etwas geschafft hast','Ich habe die erste Aufgabe erledigt.'],['Wenn etwas hakt','Ich komme bei meinem Projekt nicht weiter.'],['Sonntags','Lass uns den Wochencheck machen.'],['Neue Idee','Ich will ein neues Projekt anfangen.']].map(([t,q])=>satz('<b>'+t+'</b>',q)).join('')}
+  return `<h1>Hilfe</h1><p class="sub">So benutzt du dein Projektbuch.</p>${verbinden()}<h2>Das kannst du Claude sagen</h2>${[['Morgens','Was steht heute an?'],['Wenn du etwas geschafft hast','Ich habe die erste Aufgabe erledigt.'],['Wenn etwas hakt','Ich komme bei meinem Projekt nicht weiter.'],['Sonntags oder Montag früh','Lass uns den Wochencheck machen.'],['Neue Idee','Ich will ein neues Projekt anfangen.']].map(([t,q])=>satz('<b>'+t+'</b>',q)).join('')}
   <h2>Gut zu wissen</h2><div class="ent">Aufgaben kannst du auch hier auf der Seite abhaken.</div><div class="ent">Die anderen aus der Familie sehen dein Buch nicht. Wer das Supabase-Projekt verwaltet, kann technisch darauf zugreifen.</div><div class="ent">Trag keine Passwörter, PINs oder Kundendaten ein.</div>
   <h2>Passwort ändern</h2><div class="login"><label for="pw1">Neues Passwort</label><input type="password" id="pw1" autocomplete="new-password"><label for="pw2">Noch einmal</label><input type="password" id="pw2" autocomplete="new-password"><button data-act="pwneu">Passwort ändern</button></div>`}
 
