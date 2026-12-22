@@ -65,11 +65,6 @@ const isErg=t=>isZ(t)&&t.typ==='ergebnis';
 function applyAuto(){for(const t of Object.values(D.aufgaben||{})){if(!isZ(t)||t.auto!=='videos')continue;const tg={};for(const v of list('videos'))if(v.projekt===t.projekt&&v.datum){const d=parseD(v.datum);if(d&&isoWeek(d)===t.woche)tg[v.datum]=(tg[v.datum]||0)+1}t.tage=tg;t.ist=Object.values(tg).reduce((a,b)=>a+b,0)}}
 const zIst=t=>Number(t.ist||0);
 function zText(t){const e=esc(t.einheit||'');if(isErg(t))return `${esc(t.was)} <b>${fmtN(zIst(t))}</b>`;const rest=Math.max(0,heuteSoll(t)-heuteN(t));return `${esc(t.was)} <b>${fmtN(zIst(t))} / ${fmtN(t.soll)}</b>${!tDone(t)&&rest?` <span class="meta">(heute noch ${fmtN(rest)})</span>`:''}`}
-function wochenBlock(pids){const kw=curKW();const rows=pids.map(pid=>{const zs=list('aufgaben').filter(t=>isZ(t)&&t.projekt===pid&&t.woche===kw&&t.person===me).sort((a,b)=>(isErg(a)-isErg(b))||(a.at||0)-(b.at||0));if(!zs.length)return'';const p=D.projekte[pid];
-  const tun=zs.filter(t=>!isErg(t)),erg=zs.filter(isErg);
-  return `<a class="wz" href="#p-${esc(pid)}"><span class="t">${esc(p?.name||'')}</span><span class="z">${tun.map(zText).join(' · ')}${erg.length?`<span class="meta"> · ${erg.map(t=>esc(t.was)+' '+fmtN(zIst(t))).join(' · ')}</span>`:''}</span></a>`}).filter(Boolean);
-  if(!rows.length)return'';
-  return `<h2>Diese Woche<span class="r">in Claude melden</span></h2>${rows.join('')}<div class="row">${askBtn('Ich melde dir meine Ergebnisse von heute.','Ergebnisse von heute melden')}</div>`}
 async function zaehlen(t,delta){const tg={...(t.tage||{})},k=today();tg[k]=Math.max(0,Number(tg[k]||0)+delta);if(!tg[k])delete tg[k];const neu=Math.max(0,Number(t.ist||0)+delta);await put('aufgaben',t.id,{...t,ist:neu,tage:tg})}
 /* Zähler der letzten Woche in die neue Woche übernehmen (nur eigene) */
 const carried=new Set();
@@ -113,7 +108,8 @@ let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;draw(
 let viewCtx='',carryDone=false;
 function draw(){
   const h=location.hash.slice(1)||'cockpit';
-  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.h===h||(h.startsWith('p-')&&a.dataset.h==='start')));
+  document.body.classList.toggle('coach',h==='chat');
+  document.querySelectorAll('a[data-h]').forEach(a=>a.classList.toggle('on',a.dataset.h===h||(h.startsWith('p-')&&a.dataset.h==='start')));
   if(failed){$('#view').innerHTML=`<h1>Projektbuch</h1><p class="sub">${esc(failed)}</p>`;return}
   if(loaded.size<COLS.length)return;
   applyAuto();
@@ -123,9 +119,11 @@ function draw(){
   else if(h==='dateien'){viewCtx='Die Person schaut gerade die Dateien (Volltexte von Regeln, Skills und Anleitungen) an.';html=vDateien()}
   else if(h==='heute')html=vHeute();
   else if(h==='hilfe')html=vHilfe();
+  else if(h==='ueberblick')html=vUeberblick();
   else if(!list('projekte').length)html=vNeu();
   else html=vCockpit();
   $('#view').innerHTML=html;
+  if($('#coach').hidden){$('#coach').hidden=$('#fab').hidden=false;erinnern();chatZeigen();chatStandHolen().then(budget).catch(()=>{})}
   if(!carryDone){carryDone=true;carryZaehler().catch(()=>{})}
   loadNames([...new Set([...list('projekte').map(p=>p.owner),...list('aufgaben').map(t=>t.person),...list('logbuch').map(l=>l.person)])]);
 }
@@ -146,52 +144,83 @@ function pAmpel(p){if(stufe(p)==='pause')return {a:'',auto:false};if(p.ampel&&p.
   if(p.blocker||list('aufgaben').some(t=>t.projekt===p.id&&!isZ(t)&&overdue(t)))return {a:'rot',auto:true};
   const j=jahr(p.id)[0],am=j?ampel(j):'ok';return {a:am==='bad'?'rot':am==='mid'?'gelb':'gruen',auto:true}}
 function pNext(p){const kw=curKW();if(p.naechster&&p.check_kw===kw)return p.naechster;const nx=list('aufgaben').filter(t=>t.projekt===p.id&&!isZ(t)&&t.woche<=kw&&!tDone(t)).sort(tSort)[0];if(nx)return nx.was;const lg=list('logbuch').filter(l=>l.projekt===p.id&&l.naechster).sort((a,b)=>(b.at||0)-(a.at||0))[0];return lg?lg.naechster:''}
-function cockpitRow(p){const kw=curKW(),s=stufe(p),{a,auto}=pAmpel(p),ts=wTasks(p.id,kw),wz=aktiv(p.id,'woche');
-  const ziel=wz&&(wz.frist||'')>=ymd(weekStart(kw))?wz.titel:((p.arbeit&&p.arbeit.woche)||'');const nx=s==='pause'?'':pNext(p);const zuviel=s==='nebenher'&&ts.length>1;
-  return `<a class="ck" href="#p-${esc(p.id)}"><span class="dot" style="background:${a?DOT[a]:'transparent'}"></span><div><div class="t">${esc(p.name)}<span class="meta"> · ${a?AMPF[a]+(auto?' (automatisch)':''):'ruht'}</span></div>${s!=='pause'&&ziel?`<div class="meta">Woche: ${esc(ziel)}</div>`:''}${nx?`<div>Als Nächstes: ${esc(nx)}</div>`:''}${p.blocker&&s!=='pause'?`<div class="blk">Blockiert: ${esc(p.blocker)}</div>`:''}</div><span class="n meta">${s==='pause'?'':ts.filter(tDone).length+'/'+ts.length+' erledigt'}${zuviel?'<br><b>mehr als 1</b>':''}</span></a>`}
 function etappe(pid){const t=today();return pZiele(pid).filter(z=>(z.ebene==='monat'||z.ebene==='quartal')&&(z.frist||'')>=t).sort(byFrist)[0]||null}
-function standHtml(p){const e=etappe(p.id),kw=curKW(),bits=[];
-  if(e)bits.push(`<div class="sl"><span>${zahl(e)}</span><span class="meta">${pct(e)}</span></div>${bar(e)}`);
-  const wz=list('aufgaben').filter(t=>isZ(t)&&t.projekt===p.id&&t.woche===kw&&!isErg(t));
-  if(wz.length)bits.push(`<div>Diese Woche: ${wz.map(t=>esc(t.was)+' <b>'+fmtN(zIst(t))+' / '+fmtN(t.soll)+'</b>').join(' · ')}</div>`);
-  const w=aktiv(p.id,'woche');if(w&&(w.frist||'')>=ymd(weekStart(kw)))bits.push(`<div>Wochenziel: ${esc(w.titel)} <span class="meta">${pct(w)}</span></div>`);
-  const lg=list('logbuch').filter(l=>l.projekt===p.id).sort((a,b)=>(b.at||0)-(a.at||0))[0];if(lg){const s=String(lg.ergebnis||'');bits.push(`<div class="meta">Zuletzt (${fmtS(lg.datum)}): ${esc(s.slice(0,140))}${s.length>140?' …':''}</div>`)}
-  return bits.join('')||'<span class="meta">Noch nichts eingetragen.</span>'}
-function zielHtml(p){const e=etappe(p.id),j=jahr(p.id)[0],bits=[];
-  if(e)bits.push(`<div><b>${esc(e.titel)}</b> <span class="meta">· bis ${fmtD(e.frist)}</span></div>`);
-  if(p.ziel)bits.push(`<div class="meta">Großes Ziel: ${esc(p.ziel)}</div>`);
-  else if(j&&(!e||j.titel!==e.titel))bits.push(`<div class="meta">Großes Ziel: ${esc(j.titel)} · bis ${fmtD(j.frist)}</div>`);
-  return bits.join('')||askBtn('Hilf mir, für '+p.name+' ein Ziel festzulegen.','Ziel festlegen')}
 function miniTask(t){const d=tDone(t),id=esc(t.id),od=overdue(t);
   const btn=t.art==='zahl'?`<button class="chk" data-act="plus" data-id="${id}" aria-label="Eins mehr">${d?'✓':''}</button>`:`<button class="chk" data-act="tgl" data-id="${id}" aria-label="${d?'Wieder öffnen':'Erledigt'}">${d?'✓':''}</button>`;
   return `<div class="task mt${d?' done':''}">${btn}<div class="body"><span class="was">${esc(t.was)}</span>${t.art==='zahl'?` <span class="meta">${fmtN(t.ist||0)}/${fmtN(t.soll)}</span>`:''}${t.frist&&!d?` <span class="meta${od?' od':''}">· ${od?'überfällig seit ':'bis '}${fmtS(t.frist)}</span>`:''}</div></div>`}
-function projektKarte(p){const kw=curKW(),s=stufe(p),{a,auto}=pAmpel(p);
+const rundeDran=d=>d.getDay()===0||d.getDay()===1&&aktivP().some(p=>stufe(p)!=='pause'&&(p.check_kw||'')<curKW());
+const balken=(n,von,k='')=>`<div class="bar ${k}"><i style="width:${von?Math.min(100,Math.round(n/von*100)):0}%"></i></div>`;
+const kachel=(zahl,text,k='',unten='')=>`<div class="kachel ${k}"><b>${zahl}</b><span>${text}</span>${unten}</div>`;
+const pille=(t,k='')=>`<span class="pille ${k}">${esc(t)}</span>`;
+const kopf=(t,u,r='')=>`<div class="kopf"><div><p class="datum">${u}</p><h1>${t}</h1></div>${r}</div>`;
+const ring=(n,von)=>{const a=von?Math.min(1,n/von):0,u=2*Math.PI*26;return `<svg class="ring" viewBox="0 0 64 64" role="img" aria-label="${n} von ${von} erledigt"><circle cx="32" cy="32" r="26"/><circle class="an" cx="32" cy="32" r="26" stroke-dasharray="${(a*u).toFixed(1)} ${u.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle">${n}/${von}</text></svg>`};
+
+/* ---------- Cockpit ---------- */
+function projektKarte(p){const kw=curKW(),s=stufe(p),{a}=pAmpel(p),e=etappe(p.id),j=jahr(p.id)[0],w=aktiv(p.id,'woche'),ruht=s==='pause';
   const ts=list('aufgaben').filter(t=>t.projekt===p.id&&!isZ(t)&&(t.woche===kw||(t.woche<kw&&!tDone(t))));
-  const offen=ts.filter(t=>!tDone(t)).sort(tSort),done=ts.filter(tDone),od=offen.filter(overdue).length,zuviel=s==='nebenher'&&ts.length>1;
-  return `<section class="pk"><div class="pkh"><span class="dot" style="background:${a?DOT[a]:'transparent'}"></span><a href="#p-${esc(p.id)}" class="pkn">${esc(p.name)}</a><span class="meta">${a?AMPF[a]+(auto?' (automatisch)':''):'ruht'}</span><span class="meta pkr">${SL[s]}${od?' · <b>'+od+' überfällig</b>':''}</span></div>${p.blocker&&s!=='pause'?`<div class="blk pkb">Blockiert: ${esc(p.blocker)}</div>`:''}<dl class="pkd"><dt>Wo stehe ich</dt><dd>${standHtml(p)}</dd><dt>Wo wollen wir hin</dt><dd>${zielHtml(p)}</dd><dt>Aufgaben dafür · ${done.length}/${ts.length}</dt><dd>${offen.length?offen.map(miniTask).join(''):'<span class="meta">'+(ts.length?'Alles erledigt diese Woche.':'Diese Woche keine Aufgabe.')+'</span>'}${done.length?`<details class="more"><summary>${done.length} erledigt</summary>${done.map(miniTask).join('')}</details>`:''}${zuviel?'<div class="meta"><b>Nebenher: mehr als 1 Aufgabe</b></div>':''}</dd></dl></section>`}
+  const offen=ts.filter(t=>!tDone(t)).sort(tSort),done=ts.filter(tDone),nx=ruht?'':pNext(p);
+  const zs=list('aufgaben').filter(t=>isZ(t)&&t.projekt===p.id&&t.woche===kw&&!isErg(t));
+  const lg=list('logbuch').filter(l=>l.projekt===p.id).sort((x,y)=>(y.at||0)-(x.at||0))[0],lt=String(lg?.ergebnis||'');
+  const mehr=[w&&(w.frist||'')>=ymd(weekStart(kw))?['Wochenziel',esc(w.titel)+' · '+pct(w)]:0,p.ziel||j?['Großes Ziel',p.ziel?esc(p.ziel):esc(j.titel)+' · bis '+fmtD(j.frist)]:0,lg?['Zuletzt',fmtS(lg.datum)+' '+esc(lt.slice(0,220))+(lt.length>220?' …':'')]:0].filter(Boolean);
+  return `<section class="karte"><div class="kk"><a href="#p-${esc(p.id)}" class="kn">${esc(p.name)}</a>${a?pille(AMPF[a],a):pille('ruht')}</div>
+  ${p.blocker&&!ruht?`<div class="block"><b>Blockiert</b> ${esc(p.blocker)}</div>`:''}
+  ${nx?`<div class="nx"><span>Als Nächstes</span>${esc(nx)}</div>`:''}
+  ${e?`<div class="zz"><div class="sl"><span>${esc(e.titel)}</span><b>${pct(e)}</b></div>${bar(e)}<div class="meta">${zahl(e)} · bis ${fmtD(e.frist)}</div></div>`:ruht?'':`<div class="zz">${askBtn('Hilf mir, für '+p.name+' ein Ziel festzulegen.','Ziel festlegen')}</div>`}
+  ${zs.length?`<div class="chips">${zs.map(t=>`<span class="zahl${tDone(t)?' ok':''}">${esc(t.was)} <b>${fmtN(zIst(t))}/${fmtN(t.soll)}</b></span>`).join('')}</div>`:''}
+  ${ts.length?`<div class="ka"><div class="sl meta"><span>Aufgaben diese Woche</span><span>${done.length} von ${ts.length} erledigt</span></div>${offen.length?offen.map(miniTask).join(''):'<p class="fertig">Alles erledigt ✓</p>'}${done.length?`<details class="more"><summary>Erledigtes zeigen (${done.length})</summary>${done.map(miniTask).join('')}</details>`:''}</div>`:ruht?'':'<p class="meta ka">Diese Woche keine Aufgabe.</p>'}
+  ${s==='nebenher'&&ts.length>1?'<p class="meta">Nebenher ist höchstens 1 Aufgabe pro Woche gedacht.</p>':''}
+  ${mehr.length?`<details class="more"><summary>Ziel und letzter Stand</summary><dl class="kv">${mehr.map(([x,y])=>`<dt>${x}</dt><dd>${y}</dd>`).join('')}</dl></details>`:''}</section>`}
 function vCockpit(){const kw=curKW(),t=today(),d=new Date(),ps=aktivP();
-  const n=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche===kw).length;
+  const wo=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche===kw),n=wo.length,f=wo.filter(tDone).length;
   const nOd=list('aufgaben').filter(x=>!isZ(x)&&x.woche<=kw&&overdue(x)&&stufe(D.projekte[x.projekt])!=='pause').length,nBl=ps.filter(p=>p.blocker&&stufe(p)!=='pause').length;
-  let html=`<h1>Cockpit</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · ${kwLabel(kw)} · pro Projekt: wo stehe ich, wo wollen wir hin, welche Aufgaben dafür</p>`;
-  if(rundeDran(d))html+=`<div class="note"><span>20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
-  html+=`<div class="lim${n>WOCHEN_LIMIT?' over':''}"><span><b>${n} von höchstens ${WOCHEN_LIMIT}</b> Aufgaben diese Woche${n>WOCHEN_LIMIT?' · '+(n-WOCHEN_LIMIT)+' zu viel':''}${nOd?' · '+nOd+' überfällig':''}${nBl?' · '+nBl+' blockiert':''}</span>${n>WOCHEN_LIMIT?askBtn('Hilf mir, diese Woche auf höchstens '+WOCHEN_LIMIT+' Aufgaben zu kürzen. Was nicht reinpasst, kommt auf später.','Woche kürzen'):''}</div><div class="bar"><i style="width:${Math.min(100,Math.round(n/WOCHEN_LIMIT*100))}%"></i></div>`;
-  for(const [k,l,u] of STUFEN){const g=ps.filter(p=>stufe(p)===k);if(!g.length)continue;const cards=g.map(projektKarte).join('');
-    html+=k==='pause'?`<details class="more"><summary>Pause (${g.length})</summary>${cards}</details>`:`<h2>${l}<span class="r">${u}${k==='fokus'&&g.length>3?' · gerade '+g.length+'!':''}</span></h2>${cards}`}
-  html+=`<p class="meta" style="margin-top:18px">Ampel: grün läuft, gelb hakt, rot steckt fest. Sie wird sonntags in der Runde gesetzt, sonst rechnet das Buch sie selbst (rot bei Blocker oder überfälliger Aufgabe).</p>`;
+  let html=kopf('Cockpit',`${WT[d.getDay()]}, ${fmtD(t)} · ${kwLabel(kw)}`);
+  if(rundeDran(d))html+=`<div class="note"><span>Zeit für die Wochenrunde: pro Projekt Ampel, nächster Schritt und Blocker. Etwa 20 Minuten.</span><button data-act="ask" data-q="Lass uns die Wochenrunde machen.">Wochenrunde starten</button></div>`;
+  html+=`<div class="kacheln">${kachel(f+'<small>/'+n+'</small>','erledigt diese Woche','',balken(f,n))}${kachel(n+'<small>/'+WOCHEN_LIMIT+'</small>',n>WOCHEN_LIMIT?(n-WOCHEN_LIMIT)+' zu viel geplant':'Aufgaben geplant',n>WOCHEN_LIMIT?'gelb':'',balken(n,WOCHEN_LIMIT))}${kachel(nOd,'überfällig',nOd?'rot':'')}${kachel(nBl,'blockiert',nBl?'rot':'')}</div>`;
+  if(n>WOCHEN_LIMIT)html+=askBtn('Hilf mir, diese Woche auf höchstens '+WOCHEN_LIMIT+' Aufgaben zu kürzen. Was nicht reinpasst, kommt auf später.','Woche kürzen');
+  for(const [k,l] of STUFEN){const g=ps.filter(p=>stufe(p)===k);if(!g.length)continue;const cards=`<div class="karten">${g.map(projektKarte).join('')}</div>`;
+    html+=k==='pause'?`<details class="more"><summary>Pause (${g.length})</summary>${cards}</details>`:`<h2>${l}<span class="r">${g.length} Projekt${g.length===1?'':'e'}${k==='fokus'&&g.length>3?' · gedacht sind höchstens 3':''}</span></h2>${cards}`}
+  return html+`<p class="meta fuss">Grün läuft, gelb hakt, rot steckt fest. Die Farbe kommt aus der Wochenrunde. Ohne Runde setzt das Buch sie selbst.</p>`}
+
+/* ---------- Heute ---------- */
+function vHeute(){
+  const kw=curKW(),t=today(),d=new Date(),mein=list('aufgaben').filter(x=>x.person===me&&stufe(D.projekte[x.projekt])!=='pause');
+  const open=mein.filter(x=>!isZ(x)&&x.woche<=kw&&!tDone(x)).sort((a,b)=>tSort(a,b)),done=mein.filter(x=>!isZ(x)&&x.woche===kw&&tDone(x));
+  const zl=mein.filter(x=>isZ(x)&&x.woche===kw).sort((a,b)=>(isErg(a)-isErg(b))||(D.projekte[a.projekt]?.name||'').localeCompare(D.projekte[b.projekt]?.name||''));
+  const mine=aktivP().filter(p=>p.owner===me),first=(myName||'').split(' ')[0];
+  let html=kopf(`Hallo${first?' '+esc(first):''}`,`${WT[d.getDay()]}, ${fmtD(t)} · KW ${Number(kw.split('-W')[1])}`,open.length+done.length?ring(done.length,open.length+done.length):'');
+  html+=list('projekte').filter(p=>p.fuer&&p.owner!==me&&p.status!=='eingestellt').map(claimNote).join('');
+  if(rundeDran(d)&&mine.length)html+=`<div class="note"><span>Zeit für den Wochencheck.</span><button data-act="ask" data-q="Lass uns den Wochencheck machen.">Wochencheck starten</button></div>`;
+  if(!mine.length&&!open.length)return html+`<div class="empty"><h3>Noch kein Projekt</h3><p>Erzähl Claude deine Idee, auch wenn du dich noch nicht auskennst.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div>`;
+  const spaet=x=>overdue(x)||(x.woche<kw&&!(x.frist&&x.frist>=t)),g=[['Überfällig',open.filter(spaet),'rot'],['Heute fällig',open.filter(x=>!spaet(x)&&x.frist===t),'gelb'],['Diese Woche',open.filter(x=>!spaet(x)&&x.frist!==t),'']];
+  if(!open.length)html+=`<div class="empty"><h3>Alles erledigt ✓</h3><p>Für diese Woche ist nichts mehr offen.</p></div>`;
+  for(const [l,xs,k] of g)if(xs.length)html+=`<h2>${k?`<span class="punkt ${k}"></span>`:''}${l}<span class="r">${xs.length}</span></h2><div class="liste">${xs.map(x=>taskRow(x,true)).join('')}</div>`;
+  if(zl.length)html+=`<h2>Zahlen diese Woche<span class="r">${askBtn('Ich melde dir meine Ergebnisse von heute.','Ergebnisse melden')}</span></h2><div class="kacheln">${zl.map(z=>{const rest=isErg(z)||tDone(z)?0:Math.max(0,heuteSoll(z)-heuteN(z));return kachel(fmtN(zIst(z))+(isErg(z)?'':'<small>/'+fmtN(z.soll)+'</small>'),esc(z.was),'',(isErg(z)?'':balken(zIst(z),Number(z.soll)))+`<em>${esc(D.projekte[z.projekt]?.name||'')}${rest?' · heute noch '+fmtN(rest):''}</em>`)}).join('')}</div>`;
+  if(done.length)html+=`<details class="more"><summary>Diese Woche erledigt (${done.length})</summary><div class="liste">${done.map(x=>taskRow(x,true)).join('')}</div></details>`;
   return html}
-function vCockpitAlt(){const kw=curKW(),t=today(),d=new Date(),ps=aktivP(),in2=ymd(new Date(Date.now()+2*864e5));
-  const wt=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche===kw),n=wt.length;
-  const offen=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&!tDone(x)&&x.woche<=kw&&stufe(D.projekte[x.projekt])!=='pause');
-  const ueber=offen.filter(overdue).sort(byFrist),bald=offen.filter(x=>x.frist&&x.frist>=t&&x.frist<=in2).sort(byFrist),blk=ps.filter(p=>p.blocker&&stufe(p)!=='pause');
-  let html=`<h1>Cockpit</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · ${kwLabel(kw)} · eine Zeile pro Projekt, Details per Klick</p>`;
-  if(rundeDran(d))html+=`<div class="note"><span>20 Minuten Wochenrunde. Pro Projekt Ampel, ein nächster Schritt, Blocker.</span><button data-act="ask" data-q="Lass uns die Sonntagsrunde machen.">Sonntagsrunde starten</button></div>`;
-  html+=`<div class="lim${n>WOCHEN_LIMIT?' over':''}"><span><b>${n} von höchstens ${WOCHEN_LIMIT}</b> Aufgaben diese Woche${n>WOCHEN_LIMIT?' · '+(n-WOCHEN_LIMIT)+' zu viel':''}</span>${n>WOCHEN_LIMIT?askBtn('Hilf mir, diese Woche auf höchstens '+WOCHEN_LIMIT+' Aufgaben zu kürzen. Was nicht reinpasst, kommt auf später.','Woche kürzen'):''}</div><div class="bar"><i style="width:${Math.min(100,Math.round(n/WOCHEN_LIMIT*100))}%"></i></div>`;
-  const nB=ueber.length+bald.length+blk.length;
-  if(nB)html+=`<h2>Braucht dich<span class="r">${nB}</span></h2>`+blk.map(p=>`<a class="ck" href="#p-${esc(p.id)}"><span class="dot" style="background:${DOT.rot}"></span><div><div class="t">${esc(p.name)}</div><div class="blk">Blockiert: ${esc(p.blocker)}</div></div><span></span></a>`).join('')+(ueber.length?'<p class="meta" style="margin:14px 0 0">Überfällig</p>'+ueber.map(x=>taskRow(x,true)).join(''):'')+(bald.length?'<p class="meta" style="margin:14px 0 0">Frist in den nächsten 2 Tagen</p>'+bald.map(x=>taskRow(x,true)).join(''):'');
-  for(const [k,l,u] of STUFEN){const g=ps.filter(p=>stufe(p)===k);if(!g.length)continue;const rows=g.map(cockpitRow).join('');
-    html+=k==='pause'?`<details class="more"><summary>Pause (${g.length})</summary>${rows}</details>`:`<h2>${l}<span class="r">${u}${k==='fokus'&&g.length>3?' · gerade '+g.length+'!':''}</span></h2>${rows}`}
-  html+=`<p class="meta" style="margin-top:18px">Ampel: grün läuft, gelb hakt, rot steckt fest. Sie wird sonntags in der Runde gesetzt, sonst rechnet das Buch sie selbst (rot bei Blocker oder überfälliger Aufgabe).</p>`;
-  return html}
+
+/* ---------- Überblick über alle ---------- */
+let andere=null,andereFehler='',ueFilter={wer:'',was:'alle'},holeUeber=null;
+async function ueberLaden(){if(!holeUeber||location.hash!=='#ueberblick'||document.hidden)return;try{const n=await holeUeber(),neu=JSON.stringify(n)!==JSON.stringify(andere)||andereFehler;andere=n;andereFehler='';if(neu)render()}catch(e){if(!andereFehler){andereFehler='Die anderen Bücher konnten nicht geladen werden.';render()}}}
+function vUeberblick(){const kw=curKW(),t=today();
+  const ich={name:myName||'Ich',ich:true,projekte:aktivP().filter(p=>p.owner===me).map(p=>({id:p.id,name:p.name,pause:stufe(p)==='pause'})),aufgaben:list('aufgaben').filter(a=>!isZ(a)).map(a=>({id:a.id,art:a.art,projekt:a.projekt,was:a.was,woche:a.woche,frist:a.frist,prio:a.prio,erledigt:tDone(a)}))};
+  const alle=[ich,...(andere||[])],zeig=alle.filter((_,i)=>ueFilter.wer===''||String(i)===ueFilter.wer);
+  const inP=l=>{const s=new Set(l.projekte.map(p=>p.id));return l.aufgaben.filter(a=>s.has(a.projekt))};
+  const auf=zeig.flatMap(inP),f=auf.filter(a=>a.erledigt).length,sp=auf.filter(a=>!a.erledigt&&a.frist&&a.frist<t).length;
+  const knopf=(k,v,l)=>`<button class="chip" data-act="uefilter" data-k="${k}" data-v="${v}" aria-pressed="${ueFilter[k]===v}">${esc(l)}</button>`;
+  const zeile=(a,ich)=>`<div class="task mt${a.erledigt?' done':''}">${ich&&a.art==='ja'?`<button class="chk" data-act="tgl" data-id="${esc(a.id)}" aria-label="${a.erledigt?'Wieder öffnen':'Erledigt'}">${a.erledigt?'✓':''}</button>`:`<span class="chk fest" role="img" aria-label="${a.erledigt?'erledigt':'offen'}">${a.erledigt?'✓':''}</span>`}<div class="body"><span class="was">${esc(a.was)}</span>${!a.erledigt&&(a.frist||a.woche>kw)?` <span class="meta${a.frist&&a.frist<t?' od':''}">· ${a.frist?(a.frist<t?'überfällig seit ':'bis ')+fmtS(a.frist):'ab KW '+Number(String(a.woche).split('-W')[1])}</span>`:''}</div></div>`;
+  let html=kopf('Überblick','Alle Projekte und Aufgaben der Familie',auf.length?ring(f,auf.length):'');
+  html+=`<div class="kacheln drei">${kachel(auf.length-f,'offen')}${kachel(f,'erledigt','gruen')}${kachel(sp,'überfällig',sp?'rot':'')}</div>`;
+  html+=`<div class="filter">${alle.length>1?`<div class="row">${knopf('wer','','Alle')}${alle.map((l,i)=>knopf('wer',String(i),l.ich?'Ich':l.name)).join('')}</div>`:''}<div class="row">${knopf('was','alle','Offen und erledigt')}${knopf('was','offen','Nur offen')}${knopf('was','fertig','Nur erledigt')}</div></div>`;
+  if(andereFehler)html+=`<p class="meta">${andereFehler}</p>`;else if(!andere)html+='<p class="meta">Lade die anderen Bücher …</p>';
+  for(const l of zeig){const la=inP(l),lf=la.filter(a=>a.erledigt).length;
+    html+=`<h2>${esc(l.name)}${l.ich?' (du)':''}<span class="r">${la.length?lf+' von '+la.length+' erledigt':''}</span></h2>`;
+    if(!l.projekte.length){html+='<p class="meta">Noch kein Projekt.</p>';continue}
+    const ks=[...l.projekte].sort((a,b)=>(a.pause-b.pause)||(a.name||'').localeCompare(b.name||'')).map(p=>{const as=la.filter(a=>a.projekt===p.id),of=as.filter(a=>!a.erledigt).sort((a,b)=>(a.frist||'9999').localeCompare(b.frist||'9999')||(a.woche||'').localeCompare(b.woche||'')),fe=as.filter(a=>a.erledigt).sort((a,b)=>(b.woche||'').localeCompare(a.woche||''));
+      if(ueFilter.was==='offen'&&!of.length||ueFilter.was==='fertig'&&!fe.length)return'';
+      const n=l.ich?`<a class="kn" href="#p-${esc(p.id)}">${esc(p.name)}</a>`:`<span class="kn">${esc(p.name)}</span>`;
+      return `<section class="karte"><div class="kk">${n}${p.pause?pille('Pause'):as.length?pille(fe.length+' von '+as.length,of.length?'':'gruen'):''}</div>${as.length?balken(fe.length,as.length):'<p class="meta">Noch keine Aufgaben.</p>'}${ueFilter.was!=='fertig'?of.map(a=>zeile(a,l.ich)).join(''):''}${fe.length&&ueFilter.was!=='offen'?(ueFilter.was==='fertig'?fe.map(a=>zeile(a,l.ich)).join(''):`<details class="more"><summary>Erledigt (${fe.length})</summary>${fe.map(a=>zeile(a,l.ich)).join('')}</details>`):''}</section>`}).join('');
+    html+=ks?`<div class="karten">${ks}</div>`:'<p class="meta">Hier gibt es nichts zu zeigen.</p>'}
+  return html+'<p class="meta fuss">Alle sehen Projektnamen und Aufgaben. Logbuch, Zahlen, Ziele, Handbuch und Dateien bleiben privat. Ändern kann jeder nur seine eigenen Aufgaben.</p>'}
 function vDateien(){
   const all=list('dateien'),PN={allg:'Allgemein (Claude-Anweisungen)'},AN={regel:'Regel',skill:'Skill',anleitung:'Anleitung',plan:'Plan',wissen:'Wissen',protokoll:'Protokoll',notiz:'Notiz'},ord=['regel','skill','anleitung','plan','wissen','protokoll','notiz'];
   const g={};for(const f of all)(g[f.projekt||'allg']??=[]).push(f);
@@ -201,25 +230,6 @@ function vDateien(){
   for(const k of keys){const fs=g[k].sort((a,b)=>ord.indexOf(a.art)-ord.indexOf(b.art)||(a.titel||'').localeCompare(b.titel||''));
     html+=`<h2>${esc(PN[k]||D.projekte[k]?.name||k)}<span class="r">${fs.length}</span></h2>`+fs.map(f=>`<details class="x df"><summary><b>${esc(f.titel||f.id)}</b><span class="meta">${esc(AN[f.art]||f.art||'')}${f.stand?' · Stand '+esc(f.stand.split('-').reverse().join('.')):''}</span></summary><div class="bt"><span class="meta">${esc(f.pfad||'')}</span><button class="link" data-act="copyfile" data-id="${esc(f.id)}">Text kopieren</button></div><pre>${esc(f.text||'')}</pre></details>`).join('')}
   return html}
-const rundeDran=d=>d.getDay()===0||d.getDay()===1&&aktivP().some(p=>stufe(p)!=='pause'&&(p.check_kw||'')<curKW());
-function vHeute(){
-  const kw=curKW(),t=today(),d=new Date();
-  const zl=list('aufgaben').filter(x=>x.person===me&&isZ(x)&&x.woche===kw).sort((a,b)=>(D.projekte[a.projekt]?.name||'').localeCompare(D.projekte[b.projekt]?.name||''));
-  const open=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche<=kw&&!tDone(x)&&stufe(D.projekte[x.projekt])!=='pause').sort((a,b)=>{const fa=a.frist&&a.frist<=t?0:1,fb=b.frist&&b.frist<=t?0:1;return fa-fb||(a.woche<kw?0:1)-(b.woche<kw?0:1)||tSort(a,b)});
-  const done=list('aufgaben').filter(x=>x.person===me&&!isZ(x)&&x.woche===kw&&tDone(x));
-  const mine=aktivP().filter(p=>p.owner===me);
-  const first=(myName||'').split(' ')[0];
-  let html=`<h1>Hallo${first?' '+esc(first):''}</h1><p class="sub">${WT[d.getDay()]}, ${fmtD(t)} · KW ${Number(kw.split('-W')[1])}</p>`;
-  html+=list('projekte').filter(p=>p.fuer&&p.owner!==me&&p.status!=='eingestellt').map(claimNote).join('');
-  if(rundeDran(d)&&mine.length)html+=`<div class="note"><span>Zeit für den Wochencheck.</span><button data-act="ask" data-q="Lass uns den Wochencheck machen.">Wochencheck starten</button></div>`;
-  if(!mine.length&&!open.length)return html+`<div class="empty"><h3>Noch kein Projekt</h3><p>Erzähl Claude deine Idee, auch wenn du dich noch nicht auskennst. Claude baut alles mit dir auf.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div>`;
-  const top=open;
-  html+=`<h2>Was ansteht<span class="r">${open.length} offen</span></h2>`+(top.length?top.map(x=>taskRow(x,true)).join(''):'<p class="meta" style="padding:14px 0">Alles erledigt für diese Woche.</p>');
-  html+=wochenBlock([...new Set(zl.map(x=>x.projekt))]);
-  if(mine.length)html+=`<h2>Meine Projekte<span class="r">Woche · Jahresziel</span></h2>`+mine.map(p=>{const j=jahr(p.id)[0],ts=wTasks(p.id,kw);return `<a class="mini" href="#p-${esc(p.id)}"><span class="t">${esc(p.name)}</span><span class="meta n">${ts.filter(tDone).length}/${ts.length} erledigt</span><span class="n">${j?pct(j):'–'}</span></a>`}).join('');
-  if(done.length)html+=`<details class="more"><summary>Diese Woche erledigt (${done.length})</summary>${done.map(x=>taskRow(x,true)).join('')}</details>`;
-  return html;
-}
 function vStart(){
   const kw=curKW(),ps=aktivP().sort((a,b)=>SO[stufe(a)]-SO[stufe(b)]||(a.name||'').localeCompare(b.name||''));
   let html=`<h1>Projekte</h1><p class="sub">${ps.length?`${ps.length} Projekt${ps.length===1?'':'e'} · tipp auf eins für alle Details`:'Noch keine Projekte.'}</p>`;
@@ -265,14 +275,14 @@ function vProjekt(p){
 /* ---------- Start und Hilfe ---------- */
 const MCP='https://sqwosvgonbuyfkiibjzi.supabase.co/functions/v1/buch';
 let pwSetzen=null;
-const verbinden=()=>`<div class="schritt"><b>1. Claude mit deinem Buch verbinden</b><div class="meta">Einmal einrichten, am besten am Computer. Danach geht es auch am Handy.</div><ol class="k"><li>Öffne in Claude die Einstellungen und dort „Connectors“.</li><li>Wähle „Eigenen Connector hinzufügen“ und nenn ihn Projektbuch.</li><li>Füge diese Adresse ein. Client-ID und Secret bleiben leer.</li><li>Klick auf „Verbinden“, melde dich mit deinem Projektbuch-Konto an und klick auf „Erlauben“.</li></ol><code id="hilfe-adr">${MCP}</code><button class="ghost" data-act="adresse">Adresse kopieren</button></div>`;
-const satz=(t,q)=>`<div class="schritt">${t}<div>${askBtn(q,'„'+q+'“ kopieren')}</div></div>`;
+const verbinden=()=>`<div class="schritt"><b>Dein eigenes Claude verbinden</b><div class="meta">Freiwillig, wenn du ein Claude-Abo hast. Dann geht dasselbe auch dort und kostet nichts vom Chat-Budget.</div><ol class="k"><li>Öffne in Claude die Einstellungen und dort „Connectors“.</li><li>Wähle „Eigenen Connector hinzufügen“ und nenn ihn Projektbuch.</li><li>Füge diese Adresse ein. Client-ID und Secret bleiben leer.</li><li>Klick auf „Verbinden“, melde dich mit deinem Projektbuch-Konto an und klick auf „Erlauben“.</li></ol><code id="hilfe-adr">${MCP}</code><button class="ghost" data-act="adresse">Adresse kopieren</button></div>`;
+const satz=(t,q)=>`<div class="schritt">${t}<div>${askBtn(q,'„'+q+'“ fragen')}</div></div>`;
 function vNeu(){const first=(myName||'').split(' ')[0];
-  return `<h1>Willkommen${first?', '+esc(first):''}</h1><p class="sub">Das ist dein eigenes Projektbuch. Die anderen aus der Familie sehen es nicht. Du redest mit Claude, Claude trägt alles hier ein.</p>${verbinden()}${satz('<b>2. Dein erstes Projekt anlegen</b><div class="meta">Schick Claude diesen Satz. Claude stellt dir ein paar Fragen und schlägt Ziele und Aufgaben vor. Eingetragen wird erst nach deinem Ja.</div>','Ich will ein neues Projekt anfangen.')}<div class="schritt"><b>3. Hier nachsehen und abhaken</b><div class="meta">Dein Projekt erscheint nach spätestens einer halben Minute auf dieser Seite. Mehr findest du unter <a href="#hilfe">Hilfe</a>.</div></div>`}
+  return `<h1>Willkommen${first?', '+esc(first):''}</h1><p class="sub">Das ist dein eigenes Projektbuch. Du schreibst mit Claude, Claude trägt alles hier ein.</p><div class="empty"><h3>Dein erstes Projekt</h3><p>Claude stellt dir ein paar Fragen und schlägt Ziele und Aufgaben vor. Eingetragen wird erst nach deinem Ja.</p><button data-act="ask" data-q="Ich will ein neues Projekt anfangen.">Projekt anfangen</button></div><h2>Gut zu wissen</h2><div class="ent">Unter <a href="#ueberblick">Überblick</a> siehst du die Projekte und Aufgaben der Familie. Die anderen sehen dort auch deine.</div><div class="ent">Mehr steht unter <a href="#hilfe">Hilfe</a>.</div>`}
 function vHilfe(){
-  return `<h1>Hilfe</h1><p class="sub">So benutzt du dein Projektbuch.</p>${verbinden()}<h2>Das kannst du Claude sagen</h2>${[['Morgens','Was steht heute an?'],['Wenn du etwas geschafft hast','Ich habe die erste Aufgabe erledigt.'],['Wenn etwas hakt','Ich komme bei meinem Projekt nicht weiter.'],['Sonntags oder Montag früh','Lass uns den Wochencheck machen.'],['Neue Idee','Ich will ein neues Projekt anfangen.']].map(([t,q])=>satz('<b>'+t+'</b>',q)).join('')}
-  <h2>Gut zu wissen</h2><div class="ent">Aufgaben kannst du auch hier auf der Seite abhaken.</div><div class="ent">Die anderen aus der Familie sehen dein Buch nicht. Wer das Supabase-Projekt verwaltet, kann technisch darauf zugreifen.</div><div class="ent">Trag keine Passwörter, PINs oder Kundendaten ein.</div>
-  <h2>Passwort ändern</h2><div class="login"><label for="pw1">Neues Passwort</label><input type="password" id="pw1" autocomplete="new-password"><label for="pw2">Noch einmal</label><input type="password" id="pw2" autocomplete="new-password"><button data-act="pwneu">Passwort ändern</button></div>`}
+  return `<h1>Hilfe</h1><p class="sub">So benutzt du dein Projektbuch.</p><h2>Das kannst du Claude im Chat sagen</h2>${[['Morgens','Was steht heute an?'],['Wenn du etwas geschafft hast','Ich habe die erste Aufgabe erledigt.'],['Wenn etwas hakt','Ich komme bei meinem Projekt nicht weiter.'],['Sonntags oder Montag früh','Lass uns den Wochencheck machen.'],['Neue Idee','Ich will ein neues Projekt anfangen.']].map(([t,q])=>satz('<b>'+t+'</b>',q)).join('')}
+  <h2>Gut zu wissen</h2><div class="ent">Aufgaben kannst du auch hier auf der Seite abhaken.</div><div class="ent">Alle aus der Familie sehen im Überblick deine Projektnamen und Aufgaben. Logbuch, Zahlen, Ziele, Handbuch und Dateien sehen sie nicht. Wer das Supabase-Projekt verwaltet, kann technisch darauf zugreifen.</div><div class="ent">Der Chat hat pro Person ein Budget von 15 $ im Monat. Wie viel verbraucht ist, steht oben im Chat. Ab dem 1. geht es neu los.</div><div class="ent">Der Chat fängt jeden Tag neu an. Was wichtig ist, steht im Buch. Deine Nachrichten gehen zur Antwort an Anthropic und werden dort in der Regel 30 Tage gespeichert.</div><div class="ent">Trag keine Passwörter, PINs oder Kundendaten ein.</div>
+  <h2>Mit deinem Claude-Abo</h2>${verbinden()}<h2>Passwort ändern</h2><div class="login"><label for="pw1">Neues Passwort</label><input type="password" id="pw1" autocomplete="new-password"><label for="pw2">Noch einmal</label><input type="password" id="pw2" autocomplete="new-password"><button data-act="pwneu">Passwort ändern</button></div>`}
 
 /* ---------- Datenbank ---------- */
 let changes=null;
@@ -285,25 +295,85 @@ async function undo(list){for(const c of [...list].reverse()){if(c.prev){const o
 let hinT=0;function hinweis(t){const e=$('#hinweis');e.textContent=t;e.hidden=false;clearTimeout(hinT);hinT=setTimeout(()=>{e.hidden=true},6000)}
 async function fuerClaude(q){try{await navigator.clipboard.writeText('Projektbuch: '+q);hinweis('Kopiert. Füge es in Claude ein: „'+q+'“')}catch(e){hinweis('Sag das in Claude: „'+q+'“')}}
 
+/* ---------- Chat mit Claude ---------- */
+let verlauf=[],busy=false,chatRuf=null,chatStandHolen=null,buchNeu=async()=>{};
+const LS=()=>'pb_chat_'+(me||''),amBild=()=>{const l=$('#log');l.scrollTop=l.scrollHeight};
+function merken(){try{localStorage.setItem(LS(),JSON.stringify({tag:today(),v:verlauf}))}catch(e){try{localStorage.removeItem(LS())}catch(x){}}}
+/* Jeden Tag ein neues Gespräch: hält die Kosten klein, alles Wichtige steht im Buch. */
+function erinnern(){verlauf=[];try{const o=JSON.parse(localStorage.getItem(LS())||'null');if(o&&o.tag===today()&&Array.isArray(o.v))verlauf=o.v;else localStorage.removeItem(LS())}catch(e){}}
+/* Nur Absätze, Listen, fett und https-Links. Alles andere bleibt Text. */
+function schoen(t){return esc(t).split(/\n{2,}/).map(a=>{const z=a.split('\n'),fett=x=>x.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');let o='',l=[];const zu=()=>{if(l.length){o+='<ul>'+l.map(x=>'<li>'+fett(x)+'</li>').join('')+'</ul>';l=[]}};for(const x of z){const m=x.match(/^\s*[-•*] (.+)/);if(m)l.push(m[1]);else{zu();o+=(o&&!o.endsWith('</ul>')?'<br>':'')+fett(x.replace(/^#+ /,''))}}zu();return '<div>'+o+'</div>'}).join('')}
+function blase(k,t=''){const e=document.createElement('div');e.className='msg '+k;if(k==='u')e.textContent=t;else e.innerHTML=schoen(t);$('#log').appendChild(e);amBild();return e}
+function quellen(bloecke){const m=new Map();for(const b of bloecke)for(const c of b.citations||[])if(/^https:\/\//.test(c.url||''))m.set(c.url,c.title||c.url);return m.size?`<div class="quellen">Quellen: ${[...m].map(([u,t])=>`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(String(t).slice(0,60))}</a>`).join(' · ')}</div>`:''}
+const nurText=m=>m.content.filter(b=>b.type==='text');
+const satzText=bs=>bs.map(b=>b.text).join('');
+function chatZeigen(){$('#log').innerHTML='';let e=null,t='',bl=[];
+  if(!verlauf.length){const mine=aktivP().length,first=(myName||'').split(' ')[0];blase('c',`Hallo${first?' '+first:''}! `+(mine?'Sag mir, was du geschafft hast, oder frag mich etwas. Ich trage alles in dein Buch ein.':'Du hast noch kein Projekt. Erzähl mir einfach deine Idee, ich lege es dann mit dir an.'))}
+  for(const m of verlauf){const tx=nurText(m);if(m.role==='user'){if(tx.length){e=null;blase('u',tx[tx.length-1].text)}}else if(tx.length){if(!e){e=blase('c');t='';bl=[]}t+=(t?'\n\n':'')+satzText(tx);bl.push(...tx);e.innerHTML=schoen(t)+quellen(bl)}}
+  const c=aktivP().length?['Was steht heute an?','Ich habe etwas erledigt','Wochencheck machen']:['Ich will ein neues Projekt anfangen.','Wie funktioniert das hier?'];
+  $('#chips').innerHTML=verlauf.length?'':c.map(x=>`<button class="chip" data-act="ask" data-q="${esc(x)}">${esc(x)}</button>`).join('');amBild()}
+const dollar=m=>(Number(m||0)/1e6).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});
+function budget(o){if(!o||o.grenze==null)return;const v=Number(o.verbraucht||0),g=Number(o.grenze);$('#budget').innerHTML=`<span>${new Date().toLocaleDateString('de-DE',{month:'long'})}: ${dollar(v)} $ von ${fmtN(g/1e6)} $</span>${balken(v,g,v/g>.8?'gelb':'')}`}
+function hinweisBox(text,knopf,f){const e=document.createElement('div');e.className='msg sys';e.innerHTML='<span></span>';e.firstChild.textContent=text;if(knopf){const b=document.createElement('button');b.className='ghost';b.textContent=knopf;b.onclick=()=>f(b,e);e.appendChild(b)}$('#log').appendChild(e);amBild();return e}
+const NAMEN={projekte:'Projekt',ziele:'Ziel',aufgaben:'Aufgabe',messwerte:'Wert',wochen:'Rückblick',entscheidungen:'Entscheidung',handbuch:'Handbuch',logbuch:'Logbuch',videos:'Video',dateien:'Datei'};
+function eingetragen(ae){const e=document.createElement('div');e.className='msg sys';const name=a=>{const d=a.daten||a.vorher||{};return String(d.was||d.name||d.titel||d.ergebnis||d.passiert||d.wert||d.text||a.id).slice(0,80)};
+  e.innerHTML='<b>In deinem Buch geändert</b>'+ae.map(a=>`<div>${a.daten?a.vorher?'Geändert':'Neu':'Gelöscht'}: ${NAMEN[a.sammlung]||''} „${esc(name(a))}“</div>`).join('')+'<button class="ghost">Rückgängig</button>';
+  const b=e.querySelector('button');b.onclick=async()=>{b.disabled=true;try{await buchNeu();await undo(ae.map(a=>({col:a.sammlung,id:a.id,prev:a.vorher})));b.textContent='Rückgängig gemacht'}catch(x){b.disabled=false;b.textContent='Ging nicht, noch einmal'}};
+  $('#log').appendChild(e);amBild()}
+async function schritt(auf){const r=await chatRuf({verlauf});
+  if(!r.ok||!r.body){let o={};try{o=await r.json()}catch(e){}throw{code:r.status===401?'anmeldung':o.code||'stoerung',text:r.status===401?'Bitte melde dich neu an.':o.text,o}}
+  const l=r.body.getReader(),dec=new TextDecoder();let rest='',ende=null;
+  for(;;){const{done,value}=await l.read();if(done)break;rest+=dec.decode(value,{stream:true});const z=rest.split('\n');rest=z.pop();for(const x of z){if(!x)continue;const o=JSON.parse(x);if(o.t==='text')auf.text(o.d);else if(o.t==='tut')auf.tut(o.d);else if(o.t==='fehler'){budget(o);throw o}else if(o.t==='fertig')ende=o}}
+  if(!ende)throw{code:'stoerung',text:'Die Verbindung ist abgebrochen.'};return ende}
+async function laufen(){
+  busy=true;$('#c_send').disabled=true;const e=blase('c'),ae=[],bl=[];let t='',tut='denkt nach';
+  const mal=()=>{e.innerHTML=schoen(t)+quellen(bl)+(tut?`<div class="tut">Claude ${esc(tut)} …</div>`:'');amBild()};mal();
+  try{for(let i=0;;i++){if(i>=15)throw{code:'stoerung',text:'Das dauert ungewöhnlich lang. Soll ich weitermachen?'};
+      let neu=true;const o=await schritt({text:d=>{if(neu&&t)t+='\n\n';neu=false;tut='';t+=d;mal()},tut:x=>{tut=x;mal()}});
+      verlauf.push(...o.neu);merken();budget(o);ae.push(...o.aenderungen);for(const m of o.neu)if(m.role==='assistant')bl.push(...nurText(m));
+      if(!o.weiter){if(o.gekuerzt)t+='\n\n(Die Antwort wurde zu lang und hier abgeschnitten.)';break}tut='denkt nach';mal()}
+    tut='';if(!t)t='Erledigt.';mal()}
+  catch(x){tut='';if(t)mal();else e.remove();const c=x&&x.code||'stoerung',text=x&&x.text||'Der Chat ist gerade nicht erreichbar.';if(x&&x.o)budget(x.o);
+    const letzte=[...verlauf].reverse().find(m=>m.role==='user'&&nurText(m).length);
+    if(['verlauf','lang','abgelehnt'].includes(c))hinweisBox(text,'Neues Gespräch',()=>A.newchat());
+    else if(['aus','limit','guthaben','schluessel'].includes(c))hinweisBox(text,'Frage für dein Claude kopieren',()=>fuerClaude(letzte?nurText(letzte).pop().text:''));
+    else if(c==='anmeldung'||c==='zugang')hinweisBox(text);
+    else hinweisBox(text,'Noch einmal versuchen',(b,k)=>{k.remove();if(!busy)laufen()})}
+  if(ae.length){eingetragen(ae);buchNeu()}
+  busy=false;$('#c_send').disabled=false}
+function senden(text){text=String(text||'').trim();if(!text)return;if(busy){hinweis('Claude antwortet noch.');return}
+  const d=new Date();$('#chips').innerHTML='';blase('u',text);
+  verlauf.push({role:'user',content:[{type:'text',text:`[${WT[d.getDay()]}, ${today()}, ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr, Woche ${curKW()}, nächste Woche ${nextKW(curKW())}]${viewCtx?' '+viewCtx:''}`},{type:'text',text}]});merken();return laufen()}
+function chatAuf(q){if(innerWidth<1100&&location.hash!=='#chat')location.hash='#chat';if(q)senden(q);else setTimeout(()=>$('#c_in').focus(),50)}
+
 /* ---------- Klicks ---------- */
 const A={
  copyfile:async(d,el)=>{const f=D.dateien[d.id];if(!f)return;try{await navigator.clipboard.writeText(f.text||'');el.textContent='Kopiert'}catch(e){el.textContent='Kopieren ging nicht'}setTimeout(()=>{el.textContent='Text kopieren'},1800)},
-  ask:d=>fuerClaude(d.q),
+  ask:d=>chatAuf(d.q),
+  opencoach:()=>chatAuf(),
+  kopie:d=>fuerClaude(d.q),
   adresse:async()=>{try{await navigator.clipboard.writeText(MCP);hinweis('Adresse kopiert.')}catch(e){hinweis('Kopieren ging nicht. Markiere die Adresse von Hand.')}},
   pwneu:async()=>{const a=$('#pw1'),b=$('#pw2');if(a.value.length<10)return hinweis('Nimm mindestens 10 Zeichen.');if(a.value!==b.value)return hinweis('Die beiden Passwörter sind nicht gleich.');await pwSetzen(a.value);a.value=b.value='';hinweis('Dein Passwort ist geändert.')},
+  uefilter:d=>{ueFilter[d.k]=d.v;render()},
   claim:async d=>{const p=D.projekte[d.id];if(!p||!p.fuer)return;const alt=p.owner;const o={...p,owner:me};delete o.fuer;await put('projekte',p.id,o);for(const t of list('aufgaben').filter(t=>t.projekt===p.id&&t.person===alt&&!tDone(t)))await put('aufgaben',t.id,{...t,person:me});location.hash='#p-'+p.id},
+  newchat:()=>{if(busy)return hinweis("Claude antwortet noch.");verlauf=[];merken();chatZeigen();$("#c_in").focus()},
   tgl:async d=>{const t=D.aufgaben[d.id];if(t)await put('aufgaben',t.id,{...t,done:!t.done,ist:t.done?0:1})},
   plus:async d=>{const t=D.aufgaben[d.id];if(!t)return;if(isZ(t))return;await put('aufgaben',t.id,{...t,ist:Number(t.ist||0)+1})},
   minus:async d=>{const t=D.aufgaben[d.id];if(!t)return;if(isZ(t))return;if(Number(t.ist||0)>0)await put('aufgaben',t.id,{...t,ist:Number(t.ist)-1})}
 };
 document.addEventListener('click',async e=>{const el=e.target.closest('[data-act]');if(!el)return;e.preventDefault();const f=A[el.dataset.act];if(!f||!db)return;try{await f(el.dataset,el)}catch(err){hinweis('Das ging nicht: '+((err&&(err.message||err.code))||err))}});
-addEventListener('hashchange',()=>{render();scrollTo(0,0)});
+$('#cf').addEventListener('submit',e=>{e.preventDefault();const v=$('#c_in').value;$('#c_in').value='';$('#c_in').style.height='';if(busy){$('#c_in').value=v;return hinweis('Claude antwortet noch.')}senden(v)});
+$('#c_in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&innerWidth>=700){e.preventDefault();$('#cf').requestSubmit()}});
+$('#c_in').addEventListener('input',e=>{const t=e.target;t.style.height='';t.style.height=Math.min(160,t.scrollHeight)+'px'});
+addEventListener('hashchange',()=>{render();scrollTo(0,0);ueberLaden()});
+setInterval(ueberLaden,60000);addEventListener('focus',ueberLaden);
 
 /* ---------- Start ---------- */
 async function init(){
-  try{const b=await PB.start();if(!b)return;db=b.db;pwSetzen=b.passwort;me=b.me;myName=b.name}
+  try{const b=await PB.start();if(!b)return;db=b.db;pwSetzen=b.passwort;holeUeber=b.ueberblick;chatRuf=b.chat;chatStandHolen=b.chatStand;buchNeu=b.neu;me=b.me;myName=b.name}
   catch(e){failed=(e&&e.message)||'Das Buch konnte nicht geladen werden.';render();return}
   for(const c of COLS)db.collection(c).onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]={id:d.id,...d.data()};D[c]=o;loaded.add(c);render()});
+  ueberLaden();
 }
 init();
 }

@@ -48,10 +48,14 @@ async function freigabe(id){
 async function start(){
   let{data:{session}}=await sb.auth.getSession();if(!session){await anmelden();({data:{session}}=await sb.auth.getSession())}
   ich=session.user.id;const{data,error}=await sb.from('buecher').select('id,name').maybeSingle();if(error)throw new Error(error.message);
-  const ab=document.querySelector('#abmelden');ab.hidden=false;ab.onclick=async()=>{await sb.auth.signOut({scope:'local'});location.replace(location.pathname)};
+  const ab=document.querySelector('#abmelden');ab.hidden=false;ab.onclick=async()=>{try{for(const k of Object.keys(localStorage))if(k.startsWith('pb_chat_'))localStorage.removeItem(k)}catch(e){}await sb.auth.signOut({scope:'local'});location.replace(location.pathname)};
   if(!data)throw new Error('Für dieses Konto gibt es noch kein Projektbuch. Sag der Person Bescheid, die es eingerichtet hat.');
   buch=data;const f=new URLSearchParams(location.search).get('authorization_id');if(f){await freigabe(f);return null}
   await abgleich();setInterval(aktualisieren,30000);addEventListener('focus',aktualisieren);
   sb.auth.onAuthStateChange((e)=>{if(e==='SIGNED_OUT')location.replace(location.pathname)});
-  return{db,me:ich,name:buch.name,passwort:async p=>{const{error}=await sb.auth.updateUser({password:p});if(error)throw error}}}
+  return{db,me:ich,name:buch.name,passwort:async p=>{const{error}=await sb.auth.updateUser({password:p});if(error)throw error},
+    neu:aktualisieren,
+    ueberblick:async()=>{const{data,error}=await sb.rpc('familien_ueberblick');if(error)throw error;return data},
+    chatStand:async()=>{const{data,error}=await sb.rpc('chat_stand');if(error)throw error;return data[0]},
+    chat:async body=>{const{data:{session}}=await sb.auth.getSession();return fetch(URL_+'/functions/v1/buch/chat',{method:'POST',headers:{authorization:'Bearer '+(session?.access_token||''),'content-type':'application/json'},body:JSON.stringify(body)})}}}
 return{start}})();
